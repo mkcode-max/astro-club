@@ -3,12 +3,17 @@ on:
   schedule:
     - cron: "0 14 * * *"   # daily at 14:00 UTC, so people get notice before the evening
   workflow_dispatch:
+    inputs:
+      sample:
+        description: "Send a sample email to myself only (nobody else is notified)"
+        type: boolean
+        default: false
 jobs:
   alert:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 alert.py
+      - run: python3 alert.py ${{ inputs.sample && '--sample' || '' }}
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
