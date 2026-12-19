@@ -1,0 +1,26 @@
+{
+  "clubName": "Our Astronomy Club",
+  "locations": [
+    {
+      "name": "Kielder",
+      "latitude": 55.224458,
+      "longitude": -2.607961
+    },
+    {
+      "name": "Galloway Forest Park",
+      "latitude": 55.06455,
+      "longitude": -4.268168
+    }
+  ],
+  "timezone": "Europe/London",
+  "window": {
+    "startHour": 19,
+    "endHour": 23
+  },
+  "goodScore": 70,
+  "maybeScore": 45,
+  "alertDaysAhead": 3,
+  "ntfyTopic": "astro-club-cd15d17738",
+  "ntfyServer": "https://ntfy.sh",
+  "siteUrl": ""
+}

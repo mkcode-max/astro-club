@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clear Sky Forecast</title>
+<style>
+  :root { --bg:#0b1020; --card:#151c33; --text:#e8ecf7; --mute:#8b95b5; --good:#3ecf8e; --maybe:#f5b83d; --poor:#e5566d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { margin:0; font-size:1.8rem; } .sub { color:var(--mute); margin:4px 0 24px; }
+  #tabs { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+  #tabs button { background:var(--card); color:var(--text); border:1px solid #26304f; border-radius:20px; padding:8px 16px; font:inherit; cursor:pointer; }
+  #tabs button.on { background:var(--good); color:#06210f; border-color:var(--good); font-weight:600; }
+  .night { background:var(--card); border-radius:12px; padding:16px; margin-bottom:12px; border-left:6px solid var(--mute); }
+  .night.good { border-color:var(--good); } .night.maybe { border-color:var(--maybe); } .night.poor { border-color:var(--poor); opacity:.8; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  .day { font-weight:600; font-size:1.1rem; }
+  .badge { font-weight:700; } .good .badge { color:var(--good); } .maybe .badge { color:var(--maybe); } .poor .badge { color:var(--poor); }
+  .bar { height:6px; background:#26304f; border-radius:3px; margin:10px 0; overflow:hidden; }
+  .bar i { display:block; height:100%; background:currentColor; }
+  .meta { color:var(--mute); font-size:.9rem; display:flex; gap:16px; flex-wrap:wrap; }
+  .alerts { background:var(--card); border-radius:12px; padding:16px; margin-top:32px; }
+  .alerts a { color:var(--good); } code { background:#26304f; padding:2px 6px; border-radius:4px; }
+  .hours { display:grid; grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:8px; margin-top:12px; }
+  .hr { border-radius:8px; padding:8px; font-size:.85rem; display:flex; flex-direction:column; gap:2px; background:#1d2645; border-top:3px solid var(--mute); }
+  .hr.good { border-color:var(--good); } .hr.maybe { border-color:var(--maybe); } .hr.poor { border-color:var(--poor); }
+  .hr .dew { color:var(--maybe); font-weight:600; }
+  .hr b { font-size:.95rem; }
+  .note { color:var(--mute); font-size:.85rem; margin-top:24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Clear Sky Forecast</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <div id="tabs"></div>
+  <div id="nights"></div>
+  <section class="alerts" id="alerts"></section>
+  <p class="note">Forecast data from <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo</a>. Scores weigh cloud cover (total, low, mid and high layers), forecast rainfall and rain chance, visibility, gusts and dew risk across the club's evening observing window. Forecasts beyond 3 days are rough guides.</p>
+</main>
+<script>
+// Scoring mirrors alert.py -- keep the two in step.
+const HOURLY = ["cloud_cover","cloud_cover_low","cloud_cover_mid","cloud_cover_high","precipitation","precipitation_probability","visibility","wind_gusts_10m","temperature_2m","dew_point_2m"];
+
+function hourScore(c, low, mid, high, rainMm, precip, vis, gust, temp, dew) {
+  let s = 100 - c*0.7 - low*0.15 - mid*0.1 - high*0.05;
+  s -= Math.min(60, rainMm*200);
+  s -= precip*0.15;
+  if (vis != null && vis < 20000) s -= (20000 - vis)/20000*25;
+  s -= Math.max(0, gust - 20)*0.8;
+  if (temp != null && dew != null && temp - dew < 2) s -= 10;
+  return Math.max(0, Math.min(100, s));
+}
+
+function fmtHour(h) { h %= 24; return (h % 12 || 12) + (h < 12 ? "am" : "pm"); }
+
+function moonIllumination(d) {
+  const days = (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 12) - Date.UTC(2000,0,6,18,14)) / 864e5;
+  const phase = (days % 29.530588853) / 29.530588853;
+  return Math.round((1 - Math.cos(2*Math.PI*phase))/2*100);
+}
+
+function buildNights(data, win) {
+  const t = data.hourly, byDate = {}, out = [], now = new Date();
+  t.time.forEach((str, k) => {
+    const hr = +str.slice(11, 13), date = str.slice(0, 10);
+    if (hr >= win.startHour && hr <= win.endHour) (byDate[date] = byDate[date] || []).push(k);
+  });
+  for (const [date, idx] of Object.entries(byDate).sort()) {
+    const endTime = new Date(t.time[idx[idx.length-1]]).getTime() + 3600e3;
+    if (idx.length < win.endHour - win.startHour + 1 || endTime < now) continue;   // incomplete or already over
+    let run = 0, best = 0;
+    const hours = idx.map(k => {
+      const g = key => t[key][k];
+      const cloud = g("cloud_cover")||0;
+      run = cloud < 30 ? run + 1 : 0; best = Math.max(best, run);
+      return { hour: +t.time[k].slice(11, 13), cloud: Math.round(cloud), rain: g("precipitation")||0, gust: Math.round(g("wind_gusts_10m")||0), temp: Math.round(g("temperature_2m")),
+        dew: g("temperature_2m") != null && g("dew_point_2m") != null && g("temperature_2m") - g("dew_point_2m") < 2,
+        score: Math.round(hourScore(cloud, g("cloud_cover_low")||0, g("cloud_cover_mid")||0, g("cloud_cover_high")||0,
+          g("precipitation")||0, g("precipitation_probability")||0, g("visibility"), g("wind_gusts_10m")||0, g("temperature_2m"), g("dew_point_2m"))) };
+    });
+    const n = hours.length, avg = f => hours.reduce((s, x) => s + f(x), 0) / n;
+    const d = new Date(date + "T12:00");
+    out.push({ date: d, hours, clear: best, score: Math.round(avg(x => x.score)), cloud: Math.round(avg(x => x.cloud)),
+               rain: Math.round(hours.reduce((s, x) => s + x.rain, 0) * 10) / 10, moon: moonIllumination(d) });
+  }
+  return out;
+}
+
+(async () => {
+  const cfg = await (await fetch("config.json", { cache: "no-cache" })).json();
+  document.title = cfg.clubName + " – Clear Sky Forecast";
+  document.getElementById("title").textContent = cfg.clubName;
+  const box = document.getElementById("nights"), sub = document.getElementById("sub");
+  const tabs = document.getElementById("tabs");
+
+  async function show(loc) {
+    sub.textContent = `Stargazing forecast for ${loc.name}, ${fmtHour(cfg.window.startHour)}–${fmtHour(cfg.window.endHour)} each evening`;
+    box.textContent = "Loading…";
+    const q = new URLSearchParams({ latitude: loc.latitude, longitude: loc.longitude,
+      hourly: HOURLY.join(","), timezone: cfg.timezone, forecast_days: 8, wind_speed_unit: "mph" });
+    try {
+      const data = await (await fetch("https://api.open-meteo.com/v1/forecast?" + q)).json();
+      box.innerHTML = buildNights(data, cfg.window).map(n => {
+        const cls = n.score >= cfg.goodScore ? "good" : n.score >= cfg.maybeScore ? "maybe" : "poor";
+        const label = { good:"Good", maybe:"Maybe", poor:"Poor" }[cls];
+        const day = n.date.toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"short" });
+        return `<div class="night ${cls}"><div class="row"><span class="day">${day}</span><span class="badge">${label} · ${n.score}/100</span></div>
+          <div class="bar"><i style="width:${n.score}%"></i></div>
+          <div class="meta"><span>☁ ${n.cloud}% avg cloud</span><span>🌧 ${n.rain} mm rain</span><span>🌙 moon ${n.moon}% lit</span></div>
+          <div class="hours">${n.hours.map(x => `<div class="hr ${x.score >= cfg.goodScore ? "good" : x.score >= cfg.maybeScore ? "maybe" : "poor"}">
+            <b>${fmtHour(x.hour)}</b><span>🌡 ${x.temp}°C</span><span>☁ ${x.cloud}%</span><span>🌧 ${x.rain.toFixed(1)}mm</span><span>💨 ${x.gust}mph</span>${x.dew ? `<span class="dew" title="Temperature is within 2°C of the dew point">💧 dew risk</span>` : ""}</div>`).join("")}</div></div>`;
+      }).join("");
+    } catch (e) { box.textContent = "Couldn't load the forecast. Try again shortly."; }
+  }
+
+  cfg.locations.forEach((loc, i) => {
+    const btn = document.createElement("button");
+    btn.textContent = loc.name;
+    btn.onclick = () => { [...tabs.children].forEach(b => b.classList.remove("on")); btn.classList.add("on"); show(loc); };
+    tabs.appendChild(btn);
+    if (i === 0) btn.click();
+  });
+
+  const topic = cfg.ntfyTopic, url = `${cfg.ntfyServer}/${topic}`;
+  document.getElementById("alerts").innerHTML = `<h2 style="margin-top:0">Get alerts</h2>
+    <p>We'll send a notification when a good night is likely in the next ${cfg.alertDaysAhead} days. Install the free <a href="https://ntfy.sh/app">ntfy app</a> and subscribe to <code>${topic}</code>, or <a href="${url}">open it in your browser</a>.</p>`;
+})();
+</script>
+</body>
+</html>
