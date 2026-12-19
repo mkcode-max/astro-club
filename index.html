@@ -42,7 +42,7 @@
 </main>
 <script>
 // Scoring mirrors alert.py -- keep the two in step.
-const HOURLY = ["cloud_cover","cloud_cover_low","cloud_cover_mid","cloud_cover_high","precipitation","precipitation_probability","visibility","wind_gusts_10m","temperature_2m","dew_point_2m"];
+const HOURLY = ["cloud_cover","cloud_cover_low","cloud_cover_mid","cloud_cover_high","precipitation","precipitation_probability","visibility","wind_gusts_10m","temperature_2m","apparent_temperature","dew_point_2m"];
 
 function hourScore(c, low, mid, high, rainMm, precip, vis, gust, temp, dew) {
   let s = 100 - c*0.7 - low*0.15 - mid*0.1 - high*0.05;
@@ -76,7 +76,7 @@ function buildNights(data, win) {
       const g = key => t[key][k];
       const cloud = g("cloud_cover")||0;
       run = cloud < 30 ? run + 1 : 0; best = Math.max(best, run);
-      return { hour: +t.time[k].slice(11, 13), cloud: Math.round(cloud), rain: g("precipitation")||0, gust: Math.round(g("wind_gusts_10m")||0), temp: Math.round(g("temperature_2m")),
+      return { hour: +t.time[k].slice(11, 13), cloud: Math.round(cloud), rain: g("precipitation")||0, gust: Math.round(g("wind_gusts_10m")||0), feels: Math.round(g("apparent_temperature")),
         dew: g("temperature_2m") != null && g("dew_point_2m") != null && g("temperature_2m") - g("dew_point_2m") < 2,
         score: Math.round(hourScore(cloud, g("cloud_cover_low")||0, g("cloud_cover_mid")||0, g("cloud_cover_high")||0,
           g("precipitation")||0, g("precipitation_probability")||0, g("visibility"), g("wind_gusts_10m")||0, g("temperature_2m"), g("dew_point_2m"))) };
@@ -111,7 +111,7 @@ function buildNights(data, win) {
           <div class="bar"><i style="width:${n.score}%"></i></div>
           <div class="meta"><span>☁ ${n.cloud}% avg cloud</span><span>🌧 ${n.rain} mm rain</span><span>🌙 moon ${n.moon}% lit</span></div>
           <div class="hours">${n.hours.map(x => `<div class="hr ${x.score >= cfg.goodScore ? "good" : x.score >= cfg.maybeScore ? "maybe" : "poor"}">
-            <b>${fmtHour(x.hour)}</b><span>🌡 ${x.temp}°C</span><span>☁ ${x.cloud}%</span><span>🌧 ${x.rain.toFixed(1)}mm</span><span>💨 ${x.gust}mph</span>${x.dew ? `<span class="dew" title="Temperature is within 2°C of the dew point">💧 dew risk</span>` : ""}</div>`).join("")}</div></div>`;
+            <b>${fmtHour(x.hour)}</b><span title="Feels-like temperature">🌡 feels ${x.feels}°C</span><span>☁ ${x.cloud}%</span><span>🌧 ${x.rain.toFixed(1)}mm</span><span>💨 ${x.gust}mph</span>${x.dew ? `<span class="dew" title="Temperature is within 2°C of the dew point">💧 dew risk</span>` : ""}</div>`).join("")}</div></div>`;
       }).join("");
     } catch (e) { box.textContent = "Couldn't load the forecast. Try again shortly."; }
   }

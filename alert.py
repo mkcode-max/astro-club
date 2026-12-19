@@ -18,7 +18,7 @@ from pathlib import Path
 CFG = json.loads((Path(__file__).parent / "config.json").read_text())
 HOURLY = ["cloud_cover", "cloud_cover_low", "cloud_cover_mid", "cloud_cover_high",
           "precipitation", "precipitation_probability",
-          "visibility", "wind_gusts_10m", "temperature_2m", "dew_point_2m"]
+          "visibility", "wind_gusts_10m", "temperature_2m", "apparent_temperature", "dew_point_2m"]
 
 
 def fetch(loc):
@@ -62,7 +62,7 @@ def nights(data):
             g = lambda key: h[key][k]
             hours.append({
                 "hour": t.hour, "cloud": round(g("cloud_cover") or 0), "rain": g("precipitation") or 0,
-                "gust": round(g("wind_gusts_10m") or 0), "temp": round(g("temperature_2m")),
+                "gust": round(g("wind_gusts_10m") or 0), "feels": round(g("apparent_temperature")),
                 "dew": g("temperature_2m") is not None and g("dew_point_2m") is not None
                        and g("temperature_2m") - g("dew_point_2m") < 2,
                 "score": round(hour_score(g("cloud_cover") or 0, g("cloud_cover_low") or 0,
@@ -116,7 +116,7 @@ def format_text(results, today):
                     f"Average cloud {n['cloud']}%, rain {n['rain']} mm, moon {moon_illumination(n['date'])}% lit"]
             for x in n["hours"]:
                 dew = "  (dew risk)" if x["dew"] else ""
-                out.append(f"  {fmt_hour(x['hour']):>4}  cloud {x['cloud']:>3}%  {x['temp']:>3}°C  "
+                out.append(f"  {fmt_hour(x['hour']):>4}  cloud {x['cloud']:>3}%  feels {x['feels']:>3}°C  "
                            f"rain {x['rain']:.1f} mm  gusts {x['gust']} mph{dew}")
         out.append("")
     return "\n".join(out).strip()
@@ -137,7 +137,7 @@ def format_html(results, today, title):
             rows = "".join(
                 f'<tr><td style="{td}"><span style="color:{rating(x["score"])[1]}">&#9679;</span> '
                 f'<b>{fmt_hour(x["hour"])}</b></td><td style="{td}">{x["cloud"]}%</td>'
-                f'<td style="{td}">{x["temp"]}&deg;C{" &#128167;" if x["dew"] else ""}</td>'
+                f'<td style="{td}">{x["feels"]}&deg;C{" &#128167;" if x["dew"] else ""}</td>'
                 f'<td style="{td}">{x["rain"]:.1f}</td><td style="{td}">{x["gust"]}</td></tr>'
                 for x in n["hours"])
             parts.append(f"""
@@ -149,7 +149,7 @@ def format_html(results, today, title):
   </tr></table>
   <div style="color:#667085;font-size:13px;margin:4px 0 10px">Average cloud {n["cloud"]}% &middot; rain {n["rain"]} mm &middot; moon {moon_illumination(n["date"])}% lit</div>
   <table width="100%" cellpadding="0" cellspacing="0">
-    <tr><th style="{th}">Time</th><th style="{th}">Cloud</th><th style="{th}">Temp</th><th style="{th}">Rain mm</th><th style="{th}">Gust mph</th></tr>
+    <tr><th style="{th}">Time</th><th style="{th}">Cloud</th><th style="{th}">Feels like</th><th style="{th}">Rain mm</th><th style="{th}">Gust mph</th></tr>
     {rows}
   </table>
 </td></tr></table>""")
